@@ -576,7 +576,10 @@ func test_heat_stat_boosts_compound() -> void:
 	var r := RunState.start(db, profile, [], 1, 2)
 	var levels: Array = db.balance["heat"]
 	var want := (1.0 + float(levels[0]["mods"].get("enemy_hp_pct", 0.0))) * (1.0 + float(levels[1]["mods"].get("enemy_hp_pct", 0.0)))
+	r.act = r.total_acts()
 	check(absf(r.heat_mult("enemy_hp_pct") - want) < 0.001, "hp boosts multiply")
+	r.act = 1
+	check(r.heat_mult("enemy_hp_pct") < want and r.heat_mult("enemy_hp_pct") > 1.0, "layer 1 takes only part of the heat")
 	var c := r.start_combat(db.encounters.keys()[0])
 	check(c.enemy_dmg_mult > 1.0, "heat raises enemy damage")
 	var f := Fighter.make("x", "x", 10)

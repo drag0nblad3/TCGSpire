@@ -225,3 +225,28 @@ func test_picker_max_picks_counts_owned_copies() -> void:
 	cs.picks = ["kindle", "drone_swarm"]
 	eq(cs.pick_problem(), "")
 	cs.free()
+
+
+func test_run_history_logs_saves_and_caps() -> void:
+	var p := Profile.new()
+	for i in Records.HISTORY_MAX + 3:
+		var r := RunState.start(db, p, [], i, 1)
+		r.over = true
+		r.boss_won = i % 3 != 0
+		p.finish_run(db, r, [] if r.boss_won else ["Spark Mite"])
+	eq(p.history.size(), Records.HISTORY_MAX, "capped")
+	var top: Dictionary = p.history[0]
+	eq(top["won"], (Records.HISTORY_MAX + 2) % 3 != 0, "newest first")
+	eq(top["deck"].size(), p.base_deck(db).size(), "deck logged")
+	var q := Profile.from_dict(JSON.parse_string(JSON.stringify(p.to_dict())), db)
+	eq(q.history.size(), p.history.size(), "saved")
+	eq(Profile.from_dict({"version": 11, "collection": {}}, db).history, [], "older saves start empty")
+
+
+func test_history_streaks() -> void:
+	var p := Profile.new()
+	eq(Records.history_summary(p), {"runs": 0, "wins": 0, "streak": 0, "best_streak": 0})
+	p.history = [true, true, false, true, true, true, false].map(func(w: bool) -> Dictionary: return {"won": w})
+	eq(Records.history_summary(p), {"runs": 7, "wins": 5, "streak": 2, "best_streak": 3})
+	p.history = [{"won": true}]
+	eq(Records.history_summary(p)["streak"], 1, "never lost")

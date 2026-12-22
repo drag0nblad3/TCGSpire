@@ -188,9 +188,17 @@ func heat_mult(key: String) -> float:
 	var v := 1.0
 	for i in mini(heat, levels.size()):
 		v *= 1.0 + float(levels[i].get("mods", {}).get(key, 0.0))
+	v = pow(v, heat_act_share(db, act))
 	for m in Weekly.mods_of(db, weekly_mods):
 		v *= 1.0 + float(m.get("heat", {}).get(key, 0.0))
 	return v
+
+
+## How much of the heat scaling this act takes (an exponent on the multiplier): your deck starts
+## small whatever the heat, so the first acts ramp up to the full number.
+static func heat_act_share(db_in: CardDB, act_in: int) -> float:
+	var table: Array = db_in.balance.get("heat_act_share", [])
+	return 1.0 if table.is_empty() else float(table[clampi(act_in - 1, 0, table.size() - 1)])
 
 
 ## Sum of a perk modifier over this run's subroutines and the rig (x rank).

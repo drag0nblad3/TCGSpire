@@ -5,7 +5,7 @@ extends SceneTree
 ##                   [out=/tmp/shot.png] [frames=30] [plays=2] [seed=1] [theme=archive] [end_turn=1] [undo=1] [give=sparring_dummy,drone_swarm]
 ## Under --headless it still runs (smoke test for script errors) but writes no image.
 
-const SCREENS := ["hub", "hub_heat", "map", "combat", "reward", "rest", "shop", "event", "collection", "picker", "pack", "pack_open", "pack_shelf", "pack_premium", "pack_crew", "end", "boss", "inspect", "rules", "jobs", "rig", "perk", "tinker", "crew", "firmware", "recompile", "menu", "settings", "resume", "records", "exploits", "ice", "deep", "daily", "signal_result", "weekly", "weekly_map", "login", "tutorial", "coach", "map_walls", "map_jump", "foil", "lethal"]
+const SCREENS := ["hub", "hub_heat", "map", "combat", "reward", "rest", "shop", "event", "collection", "picker", "pack", "pack_open", "pack_shelf", "pack_premium", "pack_crew", "end", "boss", "inspect", "rules", "jobs", "rig", "perk", "tinker", "crew", "firmware", "recompile", "menu", "settings", "resume", "records", "exploits", "runs", "ice", "deep", "daily", "signal_result", "weekly", "weekly_map", "login", "tutorial", "coach", "map_walls", "map_jump", "foil", "lethal", "win"]
 
 
 func _initialize() -> void:
@@ -34,6 +34,7 @@ func _initialize() -> void:
 			if n is DeckOverlay:
 				n.free()
 		_enc = str(opts.get("enc", ""))
+		_act = int(opts.get("act", "1"))
 		_go(main, scr, int(opts["seed"]), str(opts.get("card", "flare_volley")))
 		for i in 3:
 			await process_frame
@@ -87,6 +88,17 @@ func _initialize() -> void:
 				# undo=1: take back the last play (misclick undo).
 				main.get("_screen")._on_undo()
 				for f in 4:
+					await process_frame
+			if opts.get("moment", "") != "":
+				# moment=N: start the next play (or End turn with moment_end=1) and shoot N frames into its animation.
+				var ms = main.get("_screen")
+				if opts.get("moment_end", "0") == "1":
+					ms._on_end_turn()
+				else:
+					ms._on_card_pressed(null, int(opts.get("card_idx", "0")))
+					if ms._selected >= 0 and opts.get("aim", "0") != "1":
+						ms._on_enemy_pressed(null, ms.combat.enemies.find(ms.combat.living(ms.combat.enemies)[0]))
+				for f in int(opts["moment"]):
 					await process_frame
 			if opts["end_turn"] == "1":
 				main.get("_screen")._on_end_turn()
@@ -169,15 +181,17 @@ func _idle(cs) -> void:
 
 
 var _enc := ""
+var _act := 1
 
 
 func _go(main: Control, scr: String, seed_in: int, inspect_card: String = "flare_volley") -> void:
 	var db: CardDB = main.db
-	if scr not in ["hub", "hub_heat", "collection", "picker", "pack", "pack_open", "pack_shelf", "pack_premium", "pack_crew", "inspect", "rules", "jobs", "rig", "firmware", "resume", "records", "exploits", "ice", "tutorial", "coach", "foil", "weekly", "weekly_map", "login"]:
+	if scr not in ["hub", "hub_heat", "collection", "picker", "pack", "pack_open", "pack_shelf", "pack_premium", "pack_crew", "inspect", "rules", "jobs", "rig", "firmware", "resume", "records", "exploits", "runs", "ice", "tutorial", "coach", "foil", "weekly", "weekly_map", "login"]:
 		var p: Profile = main.profile
 		main.run = RunState.start(db, p, RunState.default_picks(db, p), seed_in)
 		main.run.add_talisman("oak_token")
 		main.run.add_talisman("ember_charm")
+		main.run.act = _act
 	match scr:
 		"hub":
 			main.show_hub()
@@ -305,6 +319,13 @@ func _go(main: Control, scr: String, seed_in: int, inspect_card: String = "flare
 			main.profile.stats["best_max_burn"] = 34
 			Records.check_exploits(db, main.profile)
 			main._show(RecordsScreen.new().setup(db, main.profile, "exploits"))
+		"runs":
+			var decks := [["jab", "jab", "brace", "brace", "flare_volley"], ["jab", "brace", "seed_virus"]]
+			for i in 4:
+				main.profile.history.append({"date": "2026-01-0%d" % (4 - i), "won": i in [0, 1], "heat": 2 - i / 2, "job": ["ember", "tide", "void", "chrome"][i], "act": 3 - i / 2, "node": 41 - i * 9,
+					"depth": 0, "mode": "daily" if i == 1 else "", "killers": ["Hollow Monarch"] if i == 2 else (["Black ICE", "Glass Wraith"] if i == 3 else []), "fights": 12, "elites": 2, "big_hit": 48 - i * 7,
+					"deck": decks[i % 2], "implants": ["oak_token"]})
+			main._show(RecordsScreen.new().setup(db, main.profile, "runs"))
 		"ice":
 			main.profile.ice = {"cinder_mite": {"seen": 7, "crashed": 15, "lost": 1}, "hollow_wisp": {"seen": 2, "crashed": 3, "lost": 0},
 				"shard_golem": {"seen": 3, "crashed": 2, "lost": 1}, "hollow_monarch": {"seen": 4, "crashed": 2, "lost": 2}, "ember_imp": {"seen": 1, "crashed": 1, "lost": 0}}
@@ -376,6 +397,14 @@ func _go(main: Control, scr: String, seed_in: int, inspect_card: String = "flare
 			main._show_shop(main.run.make_shop())
 		"event":
 			main._show_event(db.events["wandering_merchant"])
+		"win":
+			main.run.floor_num = 42
+			main.run.combats_won = 19
+			main.run.elites_won = 4
+			main.run.boss_won = true
+			main.run.over = true
+			main.run.tally = {"big_hit": 64, "max_ward": 41, "kills": 38}
+			main._end_run()
 		"end":
 			main.run.floor_num = 9
 			main.run.combats_won = 6

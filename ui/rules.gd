@@ -79,6 +79,7 @@ static func sections(db: CardDB) -> Array:
 		["#", "Enemy turn: each enemy drops its own Firewall and does the move its intent showed. Then it shows its next intent."],
 		["Empty draw pile", "Your discard pile is shuffled back in to make a new draw pile."],
 		["Running a program", "Tap it. If it needs a target and there are several enemies, tap the enemy next. Tap the program again to cancel."],
+		["Damage preview", "Tap or hold a program to see what it would do: a tag on each enemy shows the HP it would lose, or CRASH if it would finish it. Programs that roll dice show no preview."],
 		["Reading", "Press and hold any program to read it large, with every keyword explained. Hold an enemy to read its next move."],
 		["Piles", "The buttons at the top show your draw pile (in random order), discard pile, wiped programs and whole deck."],
 	]])
