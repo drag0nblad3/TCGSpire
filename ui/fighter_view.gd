@@ -45,6 +45,14 @@ var enemy_faction := ""
 var enemy_portrait: Array = []
 var elite := false
 var boss_action := 0.0
+## What the selected (or held) program would do here: CombatPreview row, or {} for none.
+var preview: Dictionary = {}:
+	set(v):
+		preview = v
+		queue_redraw()
+## HP the bar is still draining from, and how long it holds before it drains.
+var trail := -1.0
+var _trail_hold := 0.0
 
 var _tap := Tap.new()
 
@@ -130,7 +138,23 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 
 
+## The pale chunk behind the HP bar: holds a beat after a hit, then drains to the new value.
+func _drain(dt: float) -> void:
+	var now := float(hp())
+	if trail < now:
+		trail = now
+		_trail_hold = 0.35
+	elif trail > now:
+		_trail_hold -= dt
+		if _trail_hold <= 0.0:
+			trail = move_toward(trail, now, maxf(fighter.max_hp * 0.9, 12.0) * dt)
+	else:
+		_trail_hold = 0.35
+
+
 func _process(dt: float) -> void:
+	if fighter != null:
+		_drain(dt)
 	boss_action = maxf(0.0, boss_action - dt * 1.4)
 	if _tap.poll_long():
 		inspected.emit(self)
@@ -157,7 +181,7 @@ func _draw() -> void:
 	var heat := boss_accent
 	var charge := 0.5 + 0.5 * sin(t * 3.2) if charging else 0.0
 	var panel := StyleBoxFlat.new()
-	panel.bg_color = Color(Palette.PANEL_BG, 0.88 if kind == "player" else 0.72)
+	panel.bg_color = Color(Palette.PANEL_BG, 0.88 if kind == "player" else 0.62)
 	panel.border_color = Palette.ENERGY if targetable else Color(Palette.TEXT, 0.23)
 	panel.set_border_width_all(4 if aimed else (2 if targetable else 1))
 	panel.set_corner_radius_all(maxi(Palette.RADIUS, 6))
@@ -250,7 +274,9 @@ func _draw() -> void:
 	var bar := Rect2(34, y, w - 46, 24)
 	draw_rect(bar, Color(Palette.CARD_BG, 0.85))
 	# A daemon's HP is its countdown, so it gets the RAM colour instead of the HP red.
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(float(hp()) / fighter.max_hp, 0, 1), bar.size.y)), Palette.ENERGY if kind == "unit" else Palette.HP)
+	_draw_bar(bar, Palette.ENERGY if kind == "unit" else Palette.HP)
+	if not preview.is_empty():
+		_draw_preview(font, bar)
 	if flash > 0.0 and kind == "player":
 		draw_rect(bar.grow(3), Color(Palette.HP, flash * 0.6), false, 3)
 	draw_rect(bar, Color(Palette.TEXT, 0.4), false, 1)
@@ -298,6 +324,56 @@ func _draw() -> void:
 		x += cw + 5
 	_draw_impact()
 	draw_set_transform(Vector2.ZERO)
+
+
+func _draw_bar(bar: Rect2, col: Color) -> void:
+	var full := float(maxi(fighter.max_hp, 1))
+	var fill := bar.size.x * clampf(hp() / full, 0, 1)
+	var ghost := bar.size.x * clampf(trail / full, 0, 1)
+	if ghost > fill + 0.5:
+		draw_rect(Rect2(bar.position.x + fill, bar.position.y, ghost - fill, bar.size.y), Color(Palette.TEXT, 0.75))
+	if fill <= 0.0:
+		return
+	draw_rect(Rect2(bar.position, Vector2(fill, bar.size.y)), col.darkened(0.18))
+	draw_rect(Rect2(bar.position, Vector2(fill, bar.size.y * 0.5)), col)
+	draw_rect(Rect2(bar.position, Vector2(fill, 3)), col.lightened(0.35))
+	draw_rect(Rect2(bar.position.x + maxf(fill - 2.0, 0.0), bar.position.y, 2, bar.size.y), col.lightened(0.6))
+
+
+## The part of the bar the program would take off blinks, with the number on a tag above it.
+func _draw_preview(font: Font, bar: Rect2) -> void:
+	var full := float(maxi(fighter.max_hp, 1))
+	var left := clampf(int(preview["hp"]) / full, 0, 1) * bar.size.x
+	var now := clampf(hp() / full, 0, 1) * bar.size.x
+	var beat := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
+	if now > left:
+		draw_rect(Rect2(bar.position.x + left, bar.position.y, now - left, bar.size.y), Color(Palette.CARD_BG, 0.35 + 0.35 * beat))
+		draw_rect(Rect2(bar.position.x + left, bar.position.y, now - left, bar.size.y), Palette.ENERGY, false, 2.0)
+	var tag := preview_text()
+	if tag == "":
+		return
+	var kill: bool = preview.get("kill", false)
+	var col := Palette.UPGRADED if kill else Palette.ENERGY
+	var tw := font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 14.0
+	var pill := StyleBoxFlat.new()
+	pill.bg_color = col
+	pill.set_corner_radius_all(5)
+	pill.shadow_color = Color(col, 0.35 * beat)
+	pill.shadow_size = 8
+	var r := Rect2(size.x - tw - 6.0, bar.position.y - (66.0 if boss_large else 54.0), tw, 22)
+	draw_style_box(pill, r)
+	draw_string(font, r.position + Vector2(7, 17), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Palette.CARD_BG)
+
+
+func preview_text() -> String:
+	if preview.is_empty():
+		return ""
+	if preview.get("kill", false):
+		return "CRASH"
+	if int(preview.get("lost", 0)) > 0:
+		return "-%d HP" % int(preview["lost"])
+	var off := ward() - int(preview.get("ward", ward()))
+	return "-%d Firewall" % off if off > 0 else ""
 
 
 func _art_height() -> float:

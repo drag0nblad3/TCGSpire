@@ -1,31 +1,21 @@
-# TCGSpire original music
+# TCGSpire soundtrack
 
-Four original eight-bar procedural electronic compositions: menu (88 BPM), map
-(100 BPM), combat (116 BPM), and boss (128 BPM). D-minor harmony, synthesized pads,
-FM plucks, bass, and percussion. No external recordings or samples.
+Twelve original 24-bar stereo loops (42-74 s), three per mood. Everything is synthesised by
+`tools/compose_soundtrack.py`: no recordings, samples or gameplay RNG.
 
-Source: `ui/music_score.gd`. Run `tools/render_music.gd` with Godot to render WAVs
-to `/tmp/tcgspire-{mode}.wav`, then encode with FFmpeg Vorbis quality 3. Godot
-loops the Ogg streams; the score wraps note tails across its loop boundary.
+| Mood | Tracks (BPM) |
+| --- | --- |
+| Menu | Neon Undercity (88) / After Hours (78) / Glass Skyline (92) |
+| Exploration | The Stack (100) / Rain on the Relay (96) / Carrier Drift (108) |
+| Combat | Intrusion (116) / Voltage Runner (126) / Ghost Protocol (112) |
+| Boss | Core Breach (128) / Lockdown (138) / Blackout Engine (104) |
 
-The shipped Ogg files avoid synthesis work on phones. Music and effects have
-independent saved volume/mute settings. Music crossfades over 1.2 seconds and
-pauses when the application loses focus.
+Rebuild all or some: `python tools/compose_soundtrack.py [track ...]` (NumPy and FFmpeg). A track is one
+entry in `TRACKS`: key, scale, chord loop, motif, groove, loudness. The tool fails if a track clips, misses
+its loudness target or clicks at the loop point.
 
-## Expanded soundtrack
+Playback (`ui/game_music.gd`): 1.2 s crossfades, next track in the mood after two loops, steps back under
+big sounds (`GameAudio.DUCKS`), muffled behind the pause menu and settings (group `muffles_music`), paused
+in the background.
 
-Each mood has three tracks, selected in rotation on re-entry and after two loops
-in a longer session. The playlist clock pauses in the background and while muted.
-Same-mood navigation preserves the current track. Selection is independent of game RNG.
-
-| Mood | Additional compositions | BPM |
-| --- | --- | --- |
-| Menu | After Hours / Glass Skyline | 78 / 92 |
-| Exploration | Rain on the Relay / Carrier Drift | 96 / 108 |
-| Combat | Voltage Runner / Ghost Protocol | 126 / 112 |
-| Boss | Lockdown / Blackout Engine | 138 / 104 |
-
-The eight new tracks are 16-bar compositions with changing middle/final sections,
-new progressions and motifs, bell/keyboard/acid timbres, and distinct drum patterns.
-Rebuild them with `python tools/compose_variety.py` (NumPy and FFmpeg required).
-The original four tracks and their GDScript rendering tool remain unchanged.
+Sound effects live in `assets/sfx`, built the same way by `python tools/compose_sfx.py [cue ...]`.

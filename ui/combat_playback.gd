@@ -15,7 +15,8 @@ static func play(s: CombatScreen, played: CardView) -> Array:
 		s._event_cursor += 1
 		s._present_implant_event(e, s.step_scale > 0.0)
 		if s.step_scale > 0.0:
-			GameAudio.play(GameAudio.event_cue(e))
+			var repeat: bool = e["t"] == "damage" and e.get("kind", "") == "attack" and "%s>%s" % [e.get("source", ""), e.get("target", "")] == s._combo_key
+			GameAudio.play_event(e, s._combo_n + 1 if repeat else 0)
 		var v: FighterView = s._views.get(str(e.get("target", "")))
 		if v != null and not is_instance_valid(v):
 			v = null
@@ -25,6 +26,7 @@ static func play(s: CombatScreen, played: CardView) -> Array:
 			"play":
 				if s.step_scale > 0.0 and played != null:
 					GameAudio.play(played.card.def.faction)
+					s._hit_color = Palette.faction(played.card.def.faction)
 				if e.has("x"):
 					s._float_text(s._player_view, "X = %d" % int(e["x"]), Palette.ENERGY, -40, true)
 				if played != null and is_instance_valid(played):
@@ -51,6 +53,18 @@ static func play(s: CombatScreen, played: CardView) -> Array:
 					v.flash = 1.0 if damage > 0 else 0.0
 					v.firewall_flash = 1.0 if blocked > 0 else 0.0
 					s._recoil(v, damage)
+				var fx := s._sparks if s.step_scale > 0.0 else null
+				if v != null and fx != null:
+					var from: FighterView = s._views.get(str(e.get("source", "")))
+					var by_enemy := from != null and is_instance_valid(from) and from.kind == "enemy"
+					if by_enemy:
+						fx.bolt(s._body(from), s._body(v), Palette.HP)
+					if blocked > 0:
+						fx.block(s._body(v), int(e.get("ward", 0)) == 0)
+					if damage > 0:
+						fx.hit(s._body(v), damage, Palette.HP if v.kind != "enemy" else s._hit_color)
+						if v == s._player_view:
+							s._hurt = clampf(0.45 + damage / 25.0, 0.5, 1.2)
 				if blocked > 0:
 					s._float_text(v, "%d Firewall absorbed" % blocked, Palette.WARD, (-24 if damage > 0 else 0) + lift, true)
 				if damage > 0:
@@ -60,16 +74,21 @@ static func play(s: CombatScreen, played: CardView) -> Array:
 					s._shake(clampf(4.0 + damage * 0.5, 5.0, 16.0))
 				elif damage >= 12:
 					s._shake(clampf(damage * 0.25, 3.0, 9.0))
-				await s._wait(0.3 if more_hits or s._combo_n > 0 else 0.16)
+				# A big hit holds the frame for a moment.
+				await s._wait((0.3 if more_hits or s._combo_n > 0 else 0.16) + (0.07 if damage >= GameAudio.HEAVY_HIT else 0.0))
 			"ward":
 				if v != null:
 					v.firewall_flash = 1.0
 					v.shown_ward = int(e.get("ward", v.fighter.ward))
+					if s.step_scale > 0.0:
+						s._sparks.lift(s._body(v), Palette.WARD, 6)
 				s._float_text(v, "+%d Firewall" % e["amount"], Palette.WARD)
 				await s._wait(0.12)
 			"heal":
 				if v != null:
 					v.shown_hp = int(e.get("hp", v.fighter.hp))
+					if s.step_scale > 0.0:
+						s._sparks.lift(s._body(v), Palette.UPGRADED)
 				s._float_text(v, "+%d HP" % e["amount"], Palette.UPGRADED)
 				await s._wait(0.12)
 			"status":
@@ -175,6 +194,9 @@ static func play(s: CombatScreen, played: CardView) -> Array:
 					if v.kind == "unit":
 						v.offline = true
 						s._float_text(v, "Daemon crashed", Palette.HP, 8, true)
+					if s.step_scale > 0.0:
+						var body := Rect2(v.global_position + Vector2(12, 60), Vector2(v.size.x - 24, v.size.y * 0.55)) if v.kind == "enemy" else Rect2(v.global_position, v.size)
+						s._sparks.crash(body, Palette.faction(v.enemy_faction) if v.enemy_faction != "" else Palette.HP)
 					var tw := v.create_tween()
 					tw.tween_property(v, "modulate", Color(Palette.HP, 0.0), 0.35)
 				await s._wait(0.3)

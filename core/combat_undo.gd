@@ -18,10 +18,7 @@ const SKIP := ["db", "rng", "talismans", "perks", "events", "undo_snap", "undo_o
 static func snapshot(c: Combat) -> Dictionary:
 	var map := {}
 	var vars := {}
-	for p in c.get_property_list():
-		if not (int(p["usage"]) & PROPERTY_USAGE_SCRIPT_VARIABLE):
-			continue
-		var n: String = p["name"]
+	for n: String in _vars_of(c):
 		if n in SKIP:
 			continue
 		vars[n] = _clone(c.get(n), map)
@@ -63,6 +60,18 @@ static func _jammed(c: Combat) -> Array:
 	return out
 
 
+## Script variable names per class. Listing them is the slow part of a snapshot and never changes.
+static var _names := {}
+
+
+static func _vars_of(o: Object) -> Array:
+	var script: Script = o.get_script()
+	if not _names.has(script):
+		_names[script] = o.get_property_list().filter(func(p: Dictionary) -> bool:
+			return int(p["usage"]) & PROPERTY_USAGE_SCRIPT_VARIABLE != 0).map(func(p: Dictionary) -> String: return p["name"])
+	return _names[script]
+
+
 static func _clone(v: Variant, map: Dictionary) -> Variant:
 	match typeof(v):
 		TYPE_ARRAY:
@@ -92,10 +101,7 @@ static func _clone_object(o: Object, map: Dictionary) -> Object:
 	else:
 		out = Fighter.new()
 	map[key] = out
-	for p in o.get_property_list():
-		if not (int(p["usage"]) & PROPERTY_USAGE_SCRIPT_VARIABLE):
-			continue
-		var n: String = p["name"]
+	for n: String in _vars_of(o):
 		# Card defs and the run deck copy a combat card came from are shared, never copied.
 		if n == "def" or n == "origin":
 			out.set(n, o.get(n))

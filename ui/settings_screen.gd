@@ -18,6 +18,7 @@ func setup(s: Dictionary) -> SettingsScreen:
 
 
 func _ready() -> void:
+	add_to_group("muffles_music")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
 	bg.color = Color(Palette.PANEL_BG, 0.97)
@@ -35,6 +36,7 @@ func _ready() -> void:
 	v.add_child(_slider("Music volume", "music_volume", 0.4))
 	v.add_child(_toggle("Sound effects", "sfx_muted", true))
 	v.add_child(_slider("Effects volume", "sfx_volume", 0.6))
+	v.add_child(_toggle("Vibration", "no_haptics", true))
 	v.add_child(_section("Display"))
 	v.add_child(_cycle("Look", func() -> String: return str(Themes.ALL[Palette.theme_id]["name"]), func() -> void:
 		settings["theme"] = Themes.next_after(Palette.theme_id)

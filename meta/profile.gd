@@ -12,7 +12,7 @@ extends RefCounted
 ##   rig       -> rep buys ranks of that faction's rig upgrades (permanent perks)
 ##   firmware  -> enough copies + rep (dust for Street/starter cards) permanently upgrades a card
 
-const SAVE_VERSION := 11
+const SAVE_VERSION := 12
 const DEFAULT_PATH := "user://profile.json"
 
 var collection := Collection.new()
@@ -63,6 +63,8 @@ var login: Dictionary = {}
 var loadouts: Dictionary = {}
 ## ICE database: enemy id -> {"seen": fights, "crashed": kills, "lost": times it was up when you flatlined}.
 var ice: Dictionary = {}
+## Finished runs, newest first (see Records.history_entry), at most Records.HISTORY_MAX.
+var history: Array = []
 
 
 static func new_player(db: CardDB) -> Profile:
@@ -119,8 +121,11 @@ func base_deck(db: CardDB) -> Array:
 
 
 ## Applies the end of a run. Returns lines describing everything gained.
-func finish_run(db: CardDB, run: RunState) -> Array:
+## `killers`: names of the enemies that ended it, for the run history.
+func finish_run(db: CardDB, run: RunState, killers: Array = []) -> Array:
 	var lines: Array = []
+	history.push_front(Records.history_entry(run, killers))
+	history.resize(mini(history.size(), Records.HISTORY_MAX))
 	stats["runs"] = int(stats.get("runs", 0)) + 1
 	stats["best_floor"] = maxi(int(stats.get("best_floor", 0)), run.floor_num)
 	if run.boss_won:
@@ -676,6 +681,7 @@ func to_dict() -> Dictionary:
 		"login": login,
 		"loadouts": loadouts,
 		"ice": ice,
+		"history": history,
 	}
 
 
@@ -716,6 +722,7 @@ static func from_dict(d: Dictionary, db: CardDB = null) -> Profile:
 	p.weekly = d.get("weekly", {}).duplicate(true)
 	p.login = d.get("login", {}).duplicate(true)
 	p.ice = d.get("ice", {}).duplicate(true)
+	p.history = d.get("history", []).duplicate(true)
 	for f in d.get("loadouts", {}):
 		p.loadouts[str(f)] = d["loadouts"][f].duplicate(true)
 	return p
@@ -779,6 +786,10 @@ static func _migrate(d: Dictionary, db: CardDB) -> Dictionary:
 		if from != 5 and not d.get("rig", {}).is_empty():
 			_adjust_v10_rig_refunds(d, db if db != null else CardDB.shared())
 		v = 11
+	if v < 12:
+		# v12 added the run history; it starts empty.
+		d["history"] = []
+		v = 12
 	d["version"] = v
 	return d
 

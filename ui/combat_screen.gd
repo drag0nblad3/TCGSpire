@@ -45,6 +45,13 @@ var _crash_mode := false
 ## Takes back the last program while it revealed nothing (Combat.undo): for misclicks.
 var _undo_btn: Button
 var _fx: Control
+var _sparks: CombatFx
+var _arena: ShaderMaterial
+var _vignette: ShaderMaterial
+var _hurt := 0.0
+var _danger := 0.0
+## Colour of the program being run, for its hits.
+var _hit_color := Color.WHITE
 var _views := {}  # fighter id -> FighterView
 ## Multi-hit playback: "source>target" of the last damage event and how many hits in a row it has taken.
 var _combo_key := ""
@@ -72,8 +79,17 @@ func _ready() -> void:
 	UiKit.safe_offsets(col)
 	resized.connect(func() -> void: UiKit.safe_offsets(col))
 
+	# The Menu button sits in the top right corner: keep the line clear of it.
+	var top := UiKit.hbox(0)
 	_floor_label = UiKit.label("", 14, Palette.TEXT_DIM)
-	col.add_child(_floor_label)
+	_floor_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_floor_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_floor_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	top.add_child(_floor_label)
+	var clear := Control.new()
+	clear.custom_minimum_size.x = 104 if run != null else 0
+	top.add_child(clear)
+	col.add_child(top)
 	if not combat.talismans.is_empty():
 		var trow := TalismanView.strip(col)
 		for t in combat.talismans:
@@ -94,6 +110,8 @@ func _ready() -> void:
 		glass.set_content_margin(side, 8)
 	board.add_theme_stylebox_override("panel", glass)
 	col.add_child(board)
+	if int(Palette.BACKDROP["style"]) != 1:
+		board.add_child(_make_arena())
 
 	var field := UiKit.vbox(8)
 	field.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -144,6 +162,7 @@ func _ready() -> void:
 	_end_btn.custom_minimum_size = Vector2(150, 56)
 	_end_btn.pressed.connect(_on_end_turn)
 	UiKit.primary(_end_btn)
+	UiKit.press_feel(_end_btn)
 	bar.add_child(_end_btn)
 	col.add_child(bar)
 
@@ -168,6 +187,16 @@ func _ready() -> void:
 	_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_fx)
 	_fx.draw.connect(_draw_target_line)
+	_sparks = CombatFx.new()
+	add_child(_sparks)
+	var edge := ColorRect.new()
+	edge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vignette = ShaderMaterial.new()
+	_vignette.shader = preload("res://shaders/vignette.gdshader")
+	_vignette.set_shader_parameter("tint", Palette.HP)
+	edge.material = _vignette
+	add_child(edge)
 
 	for event in combat.events:
 		_present_implant_event(event, false)
@@ -208,6 +237,7 @@ func _touch_card(cv: CardView) -> void:
 	_touched = cv
 	if cv != null:
 		cv.set_touched(true, 0.12 * step_scale)
+	_refresh_preview()
 
 
 ## The hand card under a screen point. Overlapping cards: the later (drawn on top) one wins.
@@ -222,9 +252,74 @@ func _hand_card_at(point: Vector2) -> CardView:
 	return null
 
 
-func _process(_dt: float) -> void:
+## The place behind the enemies: by layer, lit in the colour of the crew you're fighting.
+func _make_arena() -> Control:
+	var rect := ColorRect.new()
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_arena = ShaderMaterial.new()
+	_arena.shader = preload("res://shaders/arena.gdshader")
+	var crew := ""
+	for e in combat.enemies:
+		crew = str(combat.db.enemies.get(e.def_id, {}).get("faction", crew)) if combat.db != null else ""
+	var light := Palette.faction(crew) if crew != "" else Color(Palette.BACKDROP["glow"])
+	_arena.set_shader_parameter("place", clampi((run.act if run != null else 1) - 1, 0, 2))
+	_arena.set_shader_parameter("accent", light)
+	_arena.set_shader_parameter("accent2", Palette.BACKDROP["glow2"])
+	_arena.set_shader_parameter("dark", Palette.BACKDROP["bottom"])
+	rect.material = _arena
+	rect.resized.connect(func() -> void: _arena.set_shader_parameter("extent", rect.size))
+	return rect
+
+
+## Battery saver keeps the arena still.
+func set_still(on: bool) -> void:
+	if _arena != null:
+		_arena.set_shader_parameter("speed", 0.0 if on else 1.0)
+
+
+## Centre of a fighter's art, in global coordinates (where hits land).
+func _body(v: FighterView) -> Vector2:
+	return v.global_position + Vector2(v.size.x * 0.5, v.size.y * (0.42 if v.kind == "enemy" else 0.5))
+
+
+func _process(dt: float) -> void:
 	if _fx != null:
 		_fx.queue_redraw()
+	if _vignette == null:
+		return
+	_hurt = maxf(0.0, _hurt - dt * 2.2)
+	var hp := _player_view.hp()
+	var low := hp > 0 and hp <= combat.player.max_hp * 0.25
+	_vignette.set_shader_parameter("hurt", _hurt)
+	_vignette.set_shader_parameter("low", 1.0 if low else 0.0)
+	_danger = move_toward(_danger, 1.0 if _player_view.danger or combat.phase == Combat.Phase.ENEMY else 0.0, dt * 2.5)
+	if _arena != null:
+		_arena.set_shader_parameter("danger", _danger)
+	# Nothing left to run: End turn breathes, so the next step is obvious.
+	var spent := not _busy and not _end_btn.disabled and _selected < 0 and not _can_play_any
+	var glow := 1.0 + (0.22 * (0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 4.5)) if spent else 0.0)
+	_end_btn.self_modulate = Color(glow, glow, glow)
+
+
+var _can_play_any := true
+## Previews worked out since the board last changed: hand index -> rows.
+var _previews := {}
+var _was_lethal := false
+
+
+## Shows what the selected program (or the one under your finger) would do to each enemy.
+func _refresh_preview() -> void:
+	var idx := _selected
+	if idx < 0 and is_instance_valid(_touched) and _touched.get_parent() == _hand_row:
+		idx = combat.hand.find(_touched.card)
+	var rows := {}
+	if not _busy and idx >= 0:
+		if not _previews.has(idx):
+			_previews[idx] = CombatPreview.for_board(combat, idx)
+		rows = _previews[idx]
+	for v in _enemies_row.get_children():
+		if v is FighterView:
+			(v as FighterView).preview = rows.get((v as FighterView).fighter.id, {})
 
 
 func _draw_target_line() -> void:
@@ -258,7 +353,7 @@ func _rebuild() -> void:
 	for id in _views:
 		var old: FighterView = _views[id]
 		if is_instance_valid(old):
-			lingering[id] = [old.flash, old.firewall_flash, old.virus_flash]
+			lingering[id] = [old.flash, old.firewall_flash, old.virus_flash, old.trail]
 	# Where each hand card sits now, so the rebuilt hand can glide from there (see _settle_hand).
 	var hand_was := _hand_spots()
 	for n in _enemies_row.get_children() + _units_row.get_children() + _hand_row.get_children():
@@ -283,6 +378,7 @@ func _rebuild() -> void:
 			view.flash = lingering[id][0]
 			view.firewall_flash = lingering[id][1]
 			view.virus_flash = lingering[id][2]
+			view.trail = lingering[id][3]
 	var zoom := _hand_zoom(combat.hand.size())
 	for i in combat.hand.size():
 		var cv := CardView.new().setup(combat.hand[i], zoom)
@@ -351,6 +447,12 @@ func _rebuild() -> void:
 	_undo_btn.tooltip_text = "Undo unavailable after a reveal, random roll, or end turn." if _undo_btn.disabled else "Undo your last program or daemon shutdown."
 	if _crash_mode:
 		_action_label.text = "Choose a daemon"
+	_can_play_any = range(combat.hand.size()).any(func(i: int) -> bool: return combat.can_play(i))
+	if lethal and not _was_lethal and step_scale > 0.0:
+		GameAudio.play("lethal")
+	_was_lethal = lethal
+	_previews = {}
+	_refresh_preview()
 
 
 const ENEMY_TILE_MAX := 340.0
@@ -402,10 +504,49 @@ func _fit_enemies() -> void:
 	var tallest := 0.0
 	for tile: FighterView in tiles:
 		var solo_boss: bool = not tile.boss_profile.is_empty() and enemy_count == 1
-		tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		tile.size_flags_vertical = Control.SIZE_SHRINK_END  # they stand on the arena floor
 		tile.set_enemy_width(minf(432.0, _layout_width() - 38.0) if solo_boss else width, room)
 		tallest = maxf(tallest, tile.base_height())
 	_enemy_slot.custom_minimum_size.y = tallest
+
+
+## The enemy a title card names: the Core itself (not its desks or pylons), else the first in line.
+func lead_name() -> String:
+	for v: FighterView in _enemies_row.get_children():
+		if not v.boss_profile.is_empty():
+			return v.fighter.name
+	return combat.enemies[0].name
+
+
+## Title card for a Core or a black sentry: slides across the board and leaves. Never blocks input.
+func show_title(kicker: String, title: String, col: Color) -> void:
+	var card := Control.new()
+	card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fx.add_child(card)
+	var k := [0.0]
+	var fs := 40
+	while fs > 20 and Palette.display().get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > _layout_width() - 60.0:
+		fs -= 2
+	card.draw.connect(func() -> void:
+		var w := card.size.x
+		var y := card.size.y * 0.27
+		var u: float = k[0]
+		var open := ease(clampf(u * 6.0, 0, 1), 0.3) * ease(clampf((1.0 - u) * 6.0, 0, 1), 0.3)
+		card.draw_rect(Rect2(0, y - 66 * open, w, 132 * open), Color(Palette.CARD_BG, 0.9))
+		for side in [-1.0, 1.0]:
+			card.draw_line(Vector2(w * 0.5 - w * 0.5 * open, y + side * 66 * open), Vector2(w * 0.5 + w * 0.5 * open, y + side * 66 * open), col, 3.0)
+		if open > 0.6:
+			var slide := (0.5 - u) * 36.0
+			var a := (open - 0.6) / 0.4
+			card.draw_string(Palette.font(), Vector2(-slide, y - 26), kicker, HORIZONTAL_ALIGNMENT_CENTER, w, 20, Color(col, a))
+			card.draw_string(Palette.display(), Vector2(slide - 3, y + 26), title, HORIZONTAL_ALIGNMENT_CENTER, w, fs, Color(col, 0.5 * a))
+			card.draw_string(Palette.display(), Vector2(slide, y + 26), title, HORIZONTAL_ALIGNMENT_CENTER, w, fs, Color(Palette.TEXT, a)))
+	var tw := card.create_tween()
+	tw.tween_method(func(x: float) -> void:
+		k[0] = x
+		card.queue_redraw(), 0.0, 1.0, 1.7 * step_scale)
+	tw.tween_callback(card.queue_free)
 
 
 ## Reveal the opening boss portrait and report its accent to the shared backdrop.
@@ -656,6 +797,7 @@ func cheat_win() -> void:
 
 func _act(f: Callable, hand_idx: int = -1, action: String = "Enemy turn") -> void:
 	_busy = true
+	_previews = {}
 	_action_label.text = "Running program" if hand_idx >= 0 else action
 	_end_btn.disabled = true
 	_crash_btn.disabled = true
@@ -663,6 +805,7 @@ func _act(f: Callable, hand_idx: int = -1, action: String = "Enemy turn") -> voi
 	for v in _views.values():
 		v.freeze()
 		v.targetable = false
+		v.preview = {}
 	var played: CardView = _hand_row.get_child(hand_idx) if hand_idx >= 0 and hand_idx < _hand_row.get_child_count() else null
 	_hint.text = played.card.display_name() if played != null else ""
 	f.call()

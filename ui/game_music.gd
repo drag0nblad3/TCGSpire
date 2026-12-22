@@ -8,6 +8,10 @@ const PLAYLISTS := {
 	"combat": ["combat", "combat_voltage", "combat_ghost"],
 	"boss": ["boss", "boss_lockdown", "boss_blackout"],
 }
+const BUS := "Music"
+## Low-pass cutoff: wide open in play, muffled behind the pause menu and settings.
+const OPEN_HZ := 18000.0
+const MUFFLED_HZ := 900.0
 static var instance: GameMusic
 var volume := 0.4
 var muted := false
@@ -18,6 +22,9 @@ var _voices: Array[AudioStreamPlayer] = []
 var _gains := [0.0, 0.0]
 var _active := 0
 var _background := false
+var _duck_left := 0.0
+var _duck := 1.0
+var _open := 1.0
 var _positions: Dictionary = {}
 var _track := ""
 var _elapsed := 0.0
@@ -25,8 +32,10 @@ var _rotation_after := 0.0
 
 func _ready() -> void:
 	instance = self
+	GameAudio.ensure_buses()
 	for i in 2:
 		var player := AudioStreamPlayer.new()
+		player.bus = BUS
 		add_child(player)
 		_voices.append(player)
 
@@ -35,8 +44,18 @@ func _exit_tree() -> void:
 		instance = null
 
 static func mood(value: String) -> void:
-	if is_instance_valid(instance) and value in MusicScore.MODES:
+	if is_instance_valid(instance) and PLAYLISTS.has(value):
 		instance.desired = value
+
+## Drops the music under a big sound for `seconds`, then lets it swell back.
+func duck(seconds: float) -> void:
+	_duck_left = maxf(_duck_left, seconds)
+
+
+## An overlay that pauses the action (menu, settings) muffles the music behind it.
+func _muffled() -> bool:
+	return is_inside_tree() and get_tree().get_first_node_in_group("muffles_music") != null
+
 
 func configure(settings: Dictionary) -> void:
 	volume = clampf(float(settings.get("music_volume", 0.4)), 0.0, 1.0)
@@ -72,9 +91,17 @@ func _advance(delta: float) -> void:
 		if _elapsed >= _rotation_after:
 			_start_next(desired)
 
+	_duck_left = maxf(0.0, _duck_left - delta)
+	_duck = move_toward(_duck, 0.3 if _duck_left > 0.0 else 1.0, delta * (6.0 if _duck_left > 0.0 else 0.9))
+	var open := 0.0 if _muffled() else 1.0
+	if _open != open:
+		_open = move_toward(_open, open, delta * 4.0)
+		var low := AudioServer.get_bus_effect(AudioServer.get_bus_index(BUS), 0) as AudioEffectLowPassFilter
+		if low != null:
+			low.cutoff_hz = MUFFLED_HZ * pow(OPEN_HZ / MUFFLED_HZ, _open)
 	for i in 2:
 		_gains[i] = move_toward(_gains[i], 1.0 if i == _active else 0.0, delta / 1.2)
-		_voices[i].volume_db = linear_to_db(maxf(0.0001, _gains[i] * volume * 0.55))
+		_voices[i].volume_db = linear_to_db(maxf(0.0001, sqrt(_gains[i]) * _duck * pow(volume, 1.3) * 1.5))
 		if i != _active and _gains[i] == 0.0:
 			_voices[i].stop()
 

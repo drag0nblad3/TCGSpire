@@ -129,6 +129,8 @@ func _apply_power() -> void:
 	var smooth := _screen is CombatScreen or (_screen != null and _screen.has_meta("smooth"))
 	Engine.max_fps = 30 if saver or not smooth else 60
 	_bg_mat.set_shader_parameter("speed", 0.0 if saver else 1.0)
+	if _screen is CombatScreen:
+		(_screen as CombatScreen).set_still(saver)
 
 
 func _save() -> void:
@@ -147,11 +149,33 @@ func _show(node: Control) -> void:
 	_bg_mat.set_shader_parameter("boss_entrance", -1.0)
 	_bg_mat.set_shader_parameter("glass_intensity", 1.45 if node is CombatScreen else 1.0)
 	add_child(node)
+	_enter_screen(node)
 	_apply_power()
 	if _menu_btn != null:
 		move_child(_menu_btn, -1)
 		_menu_btn.position = UiKit.corner_pos(self, _menu_btn.custom_minimum_size.x)
 		_menu_btn.visible = (run != null and not run.over) or _is_profile_cheat_screen(node)
+
+
+## Every screen eases in; a fight burns in block by block.
+func _enter_screen(node: Control) -> void:
+	node.modulate.a = 0.0
+	node.create_tween().tween_property(node, "modulate:a", 1.0, 0.14)
+	if not node is CombatScreen:
+		return
+	node.modulate.a = 1.0
+	var wipe := ColorRect.new()
+	wipe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	wipe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/wipe.gdshader")
+	mat.set_shader_parameter("cover", Palette.BACKDROP["bottom"])
+	mat.set_shader_parameter("edge", Palette.ENERGY)
+	wipe.material = mat
+	add_child(wipe)
+	var tw := wipe.create_tween()
+	tw.tween_method(func(u: float) -> void: mat.set_shader_parameter("progress", u), 0.0, 1.05, 0.5)
+	tw.tween_callback(wipe.queue_free)
 
 
 ## Writes the run in progress (and where to resume it) next to the profile.
@@ -725,7 +749,7 @@ func _play_node(node: Dictionary, actions: Array = []) -> void:
 		"treasure":
 			var tid := run.roll_talisman("", run.rng.fork("treasure:%d" % run.floor_num))
 			run.add_talisman(tid)
-			_show_message(Palette.w("treasure"), ["You pull %s from the cache." % db.talismans[tid]["name"] if tid != "" else "The cache is empty."], {"tals": [tid] if tid != "" else []})
+			_show_message(Palette.w("treasure"), ["You pull %s from the cache." % db.talismans[tid]["name"] if tid != "" else "The cache is empty."], {"tals": [tid] if tid != "" else []}, "treasure")
 
 
 ## `actions`: a saved fight's moves (Combat.checkpoint) to replay, so a resumed run picks up
@@ -752,6 +776,9 @@ func _start_combat(node: Dictionary, actions: Array = []) -> void:
 	if node.get("type", "") == "boss":
 		GameMusic.mood("boss")
 		GameAudio.play("boss")
+		s.show_title("CORE ONLINE  ·  LAYER %d" % run.act, s.lead_name().to_upper(), Palette.NODE["boss"])
+	elif node.get("type", "") in ["elite", "vault"]:
+		s.show_title("BLACK SENTRY" if node["type"] == "elite" else "VAULT GUARD", s.lead_name().to_upper(), Palette.NODE[node["type"]])
 	var accent := s.reveal_boss()
 	if accent.a > 0.0 and Palette.BACKDROP["style"] == 4:
 		_bg_mat.set_shader_parameter("boss_color", accent)
@@ -836,6 +863,7 @@ func _show_perk_pick(choices: Array) -> void:
 	var parts := _run_screen(18)
 	var v: VBoxContainer = parts[1]
 	v.add_child(UiKit.label("Load a subroutine", 32, Palette.ENERGY))
+	v.add_child(SceneArt.new().setup("perk", Palette.ENERGY, 170))
 	v.add_child(UiKit.label("Pick one perk. Subroutines run in the background for the rest of this run.", 16, Palette.TEXT_DIM, true))
 	for pid in choices:
 		var p: Dictionary = db.perks[pid]
@@ -869,6 +897,7 @@ func _show_rest() -> void:
 	var parts := _run_screen(24)
 	var v: VBoxContainer = parts[1]
 	v.add_child(UiKit.label(Palette.w("rest"), 30))
+	v.add_child(SceneArt.new().setup("rest", Palette.NODE["rest"]))
 	if Palette.w("rest_text") != "":
 		v.add_child(UiKit.label(Palette.w("rest_text"), 16, Palette.TEXT_DIM, true))
 	v.add_child(UiKit.label("Pick one:", 16, Palette.TEXT_DIM))
@@ -970,12 +999,7 @@ func _show_event(ev: Dictionary) -> void:
 	_tint(Palette.NODE["event"])
 	var parts := _run_screen(20)
 	var v: VBoxContainer = parts[1]
-	var art := Control.new()
-	art.custom_minimum_size = Vector2(160, 160)
-	art.draw.connect(func() -> void:
-		Sigil.draw(art, art.size / 2, 64.0, "event:" + str(ev["id"]), Palette.NODE["event"], Time.get_ticks_msec() / 1000.0)
-		art.queue_redraw())
-	v.add_child(art)
+	v.add_child(SceneArt.new().setup("event", Palette.NODE["event"], 200, "event:" + str(ev["id"])))
 	v.add_child(UiKit.label(ev["title"], 30))
 	v.add_child(UiKit.label(ev["text"], 17, Palette.TEXT_DIM, true))
 	for ch in ev["choices"]:
@@ -999,10 +1023,12 @@ func _show_event(ev: Dictionary) -> void:
 
 ## Result screen for a Signal, cache or subroutine. `gains` (see _run_gains) is shown, not just
 ## listed: new or changed programs as cards, implants and subroutines with their rules text.
-func _show_message(title: String, lines: Array, gains: Dictionary = {}) -> void:
+func _show_message(title: String, lines: Array, gains: Dictionary = {}, art: String = "") -> void:
 	var parts := _run_screen(20)
 	var v: VBoxContainer = parts[1]
 	v.add_child(UiKit.label(title, 30))
+	if art != "":
+		v.add_child(SceneArt.new().setup(art, Palette.NODE.get(art, Palette.ENERGY)))
 	for l in lines:
 		v.add_child(UiKit.label(str(l), 18, Palette.TEXT, true))
 	var cards: Array = gains.get("cards", [])
@@ -1105,12 +1131,16 @@ func _end_run(abandoned: bool = false) -> void:
 		for en: Fighter in _combat.living(_combat.enemies):
 			if en.name not in killers:
 				killers.append(en.name)
-	var lines := profile.finish_run(db, run)
+	var lines := profile.finish_run(db, run, killers)
 	_save()
 	if persist:
 		RunSave.clear(run_save_path)
 	var parts := UiKit.screen(14)
-	var v: VBoxContainer = parts[1]
+	# The body scrolls (a big win earns a lot of lines); the way out stays pinned under it.
+	var v := UiKit.scroll(parts[1])
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(SceneArt.new().setup("win" if run.boss_won else "flatline", Palette.ENERGY if run.boss_won else Palette.HP, 200))
 	v.add_child(UiKit.label("Run won! You own the Stack." if run.boss_won else ("Run abandoned on node %d" if abandoned else "Flatlined: run over on node %d") % run.floor_num, 34, Palette.ENERGY if run.boss_won else Palette.HP, true))
 	if not killers.is_empty():
 		v.add_child(UiKit.label("Taken down by " + " and ".join(killers), 22, Palette.ENEMY, true))
@@ -1135,7 +1165,7 @@ func _end_run(abandoned: bool = false) -> void:
 		var box := UiKit.panel(earned)
 		box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		v.add_child(box)
-	v.add_child(UiKit.primary(UiKit.button(Palette.w("camp"), show_hub, Vector2(360, 72), 22)))
+	(parts[1] as VBoxContainer).add_child(UiKit.primary(UiKit.button(Palette.w("camp"), show_hub, Vector2(360, 72), 22)))
 	_show(parts[0])
 
 

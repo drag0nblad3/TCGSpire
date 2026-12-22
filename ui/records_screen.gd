@@ -6,8 +6,8 @@ extends Control
 signal closed
 signal changed
 
-const TABS := ["binders", "exploits", "ice", "daily", "style"]
-const TAB_NAMES := {"binders": "Binders", "exploits": "Exploits", "ice": "ICE", "daily": "Daily", "style": "Style"}
+const TABS := ["binders", "runs", "exploits", "ice", "daily", "style"]
+const TAB_NAMES := {"binders": "Binders", "runs": "Runs", "exploits": "Exploits", "ice": "ICE", "daily": "Daily", "style": "Style"}
 
 var db: CardDB
 var profile: Profile
@@ -45,7 +45,7 @@ func _refresh() -> void:
 	for n in _tabs.get_children():
 		n.queue_free()
 	for t in TABS:
-		var b := UiKit.button(TAB_NAMES[t], _set_tab.bind(t), Vector2(122, 48), 15)
+		var b := UiKit.button(TAB_NAMES[t], _set_tab.bind(t), Vector2(104, 48), 15)
 		b.disabled = t == tab
 		_tabs.add_child(b)
 	for n in _list.get_children():
@@ -53,6 +53,8 @@ func _refresh() -> void:
 	match tab:
 		"binders":
 			_binders()
+		"runs":
+			_runs()
 		"exploits":
 			_exploits()
 		"ice":
@@ -106,6 +108,66 @@ func _binders() -> void:
 			bar.value = int(page["have"])
 			row.add_child(bar)
 			_list.add_child(row)
+
+
+## Your last runs, newest first. Tap one to see the deck it ended with.
+func _runs() -> void:
+	if profile.history.is_empty():
+		_line("No runs yet. Every job you finish is logged here with its deck, implants and what ended it.", 15, Palette.TEXT_DIM)
+		return
+	var sum := Records.history_summary(profile)
+	_line("Last %d run%s: %d won (%d%%)   ·   streak %d, best %d" % [sum["runs"], "" if sum["runs"] == 1 else "s", sum["wins"], roundi(100.0 * sum["wins"] / sum["runs"]), sum["streak"], sum["best_streak"]], 17, Palette.ENERGY)
+	_line("Tap a run to see its final deck.", 14, Palette.TEXT_DIM)
+	for h: Dictionary in profile.history:
+		_list.add_child(_run_card(h))
+
+
+func _run_card(h: Dictionary) -> Control:
+	var won: bool = h.get("won", false)
+	var job := str(h.get("job", ""))
+	var row := UiKit.hbox(12)
+	row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	row.add_child(Symbols.badge(job if job != "" else "neutral", 44))
+	var copy := UiKit.vbox(2, BoxContainer.ALIGNMENT_BEGIN)
+	copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(copy)
+	var mode: String = {"daily": "Daily breach", "weekly": "Weekly challenge"}.get(str(h.get("mode", "")), "")
+	var where := "Layer %d · Node %d" % [int(h.get("act", 1)), int(h.get("node", 0))]
+	if int(h.get("depth", 0)) > 0:
+		where = "Deep Stack %d" % int(h["depth"])
+	var killers: Array = h.get("killers", [])
+	var how := "Stack breached" if won else ("Flatlined by " + " and ".join(killers) if not killers.is_empty() else "Abandoned")
+	for l in [
+		["%s · Heat %d%s" % ["WON" if won else "LOST", int(h.get("heat", 0)), "" if mode == "" else " · " + mode], 18, Palette.UPGRADED if won else Palette.HP],
+		["%s · %s" % [how, where], 16, Palette.TEXT],
+		["%s · %d programs · %d implants · best hit %d" % [str(h.get("date", "")), h.get("deck", []).size(), h.get("implants", []).size(), int(h.get("big_hit", 0))], 14, Palette.TEXT_DIM]]:
+		var t := UiKit.label(l[0], l[1], l[2], true)
+		t.custom_minimum_size.x = 0
+		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		copy.add_child(t)
+	var card := UiKit.panel(row)
+	var sb: StyleBoxFlat = card.get_theme_stylebox("panel")
+	sb.border_color = Color(Palette.UPGRADED if won else Palette.HP, 0.5)
+	sb.border_width_left = 4
+	card.mouse_filter = Control.MOUSE_FILTER_PASS  # drags still scroll the list
+	var tap := Tap.new()
+	card.gui_input.connect(func(event: InputEvent) -> void:
+		if tap.feed(event) == "tap":
+			GameAudio.play("tap")
+			get_tree().root.add_child(DeckOverlay.new().setup("Final deck", _history_deck(h), "Close", func(_i: int) -> void: pass)))
+	return card
+
+
+## Rebuilds the logged cards. Programs that no longer exist in the game are skipped.
+func _history_deck(h: Dictionary) -> Array:
+	var out: Array = []
+	for key in h.get("deck", []):
+		var bits := str(key).split("#")
+		var id := bits[0].trim_suffix("+")
+		if db.card(id) != null:
+			out.append(db.instance(id, bits[0].ends_with("+"), int(bits[1]) if bits.size() > 1 else 0))
+	return out
 
 
 func _exploits() -> void:

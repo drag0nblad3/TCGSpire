@@ -30,8 +30,18 @@ static func button(text: String, on_press: Callable, min_size: Vector2 = Vector2
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	b.add_theme_font_size_override("font_size", roundi(font_size * Palette.text_scale))
 	b.pressed.connect(func() -> void: GameAudio.play("tap"))
+	press_feel(b)
 	b.pressed.connect(on_press)
 	return b
+
+
+## Buttons give under the finger and spring back.
+static func press_feel(b: BaseButton) -> void:
+	b.button_down.connect(func() -> void:
+		b.pivot_offset = b.size * 0.5
+		b.create_tween().tween_property(b, "scale", Vector2(0.95, 0.95), 0.05))
+	b.button_up.connect(func() -> void:
+		b.create_tween().tween_property(b, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
 
 
 static func vbox(sep: int = 16, align: BoxContainer.AlignmentMode = BoxContainer.ALIGNMENT_CENTER) -> VBoxContainer:

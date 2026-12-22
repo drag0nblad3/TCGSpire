@@ -17,6 +17,7 @@ func setup(title: String, entries: Array, note: String = "") -> GameMenu:
 
 
 func _ready() -> void:
+	add_to_group("muffles_music")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
 	bg.color = Color(Palette.PANEL_BG, 0.96)

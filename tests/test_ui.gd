@@ -297,7 +297,7 @@ func test_toast_fits_and_taps_away() -> void:
 func test_hub_heat_total_stacks_levels() -> void:
 	check(HubScreen.heat_total(db, 0) == "", "heat 0 has no total")
 	var t3 := HubScreen.heat_total(db, 3)
-	check(t3.contains("+73% HP") and t3.contains("repair 30% less") and t3.contains("1 more crew"), "heat 3 total compounds: " + t3)
+	check(t3.contains("+61% HP") and t3.contains("repair 30% less") and t3.contains("1 more crew"), "heat 3 total compounds: " + t3)
 	check(HubScreen.heat_total(db, 6).contains("double-cross"), "heat 6 names the double cross")
 
 

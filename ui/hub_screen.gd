@@ -41,13 +41,7 @@ func _ready() -> void:
 	# Everything scrolls except the tab bar pinned to the bottom.
 	var v := UiKit.scroll(outer)
 	v.add_theme_constant_override("separation", 14)
-	var logo := Control.new()
-	logo.custom_minimum_size = Vector2(120, 120)
-	logo.draw.connect(func() -> void:
-		var t := Time.get_ticks_msec() / 1000.0
-		Sigil.draw(logo, logo.size / 2, 58.0, "tcg-spire-logo", Palette.ENERGY, t)
-		logo.queue_redraw())
-	v.add_child(logo)
+	v.add_child(SceneArt.new().setup("hub", Palette.ENERGY, 170))
 	if Palette.FRAME == "circuit":
 		v.add_child(GlitchTitle.new().setup(Palette.w("title"), 38))
 	else:
@@ -427,7 +421,7 @@ static func heat_total(db_in: CardDB, h: int) -> String:
 				sums[k] = float(sums.get(k, 0.0)) + float(mods[k])
 	var bits: Array[String] = []
 	if hp != 1.0 or dmg != 1.0:
-		bits.append("enemies +%d%% HP and +%d%% damage" % [roundi((hp - 1.0) * 100.0), roundi((dmg - 1.0) * 100.0)])
+		bits.append("enemies +%d%% HP and +%d%% damage (building up over the first two layers)" % [roundi((hp - 1.0) * 100.0), roundi((dmg - 1.0) * 100.0)])
 	if float(sums.get("enemy_might", 0.0)) > 0.0:
 		bits.append("enemy hits +%d" % int(sums["enemy_might"]))
 	if float(sums.get("rest_heal_pct", 0.0)) < 0.0:

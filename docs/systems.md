@@ -55,6 +55,12 @@ Read the section for the system you're changing. CLAUDE.md keeps commands, layou
 - Combat animation: `CombatScreen._play_events` replays `combat.events` step by step (input blocked);
   damage/ward/heal events carry `hp`/`ward` after the change for the bars. `step_scale = 0` in tests.
 
+- Damage preview (`core/combat_preview.gd`): selecting or holding a program shows what it would do to each enemy (HP tag, blinking bar chunk, CRASH). It runs the
+  program for real on `CombatUndo`'s cloned board and puts the live objects back, so new ops need no extra code. Anything that rolls dice shows no preview, and
+  nothing past the first reveal (`CombatUndo.REVEALS`) is counted. `tests/test_preview.gd` checks every card's preview against the real result.
+- Run history (`Profile.history`, save v12, `Records.history_entry`, at most `HISTORY_MAX`): Records screen "Runs" tab, tap a run for its final deck.
+- Audio: `GameAudio.event_cue` maps combat events to cues (new event types: add a case; `test_audio` checks the cue exists). Multi-hit attacks climb in pitch, hits of `HEAVY_HIT`+ get their own cue,
+  `BUZZ` lists the cues that vibrate the phone (settings `no_haptics`), `DUCKS` the ones the music steps back for.
 - Fight resume: every player action is logged in `Combat.actions` (`["play", hand_idx, target_idx, pick_idxs]`, `["shut", idx]`, `["end"]`;
   undo rolls it back with the rest of the state). Main saves `Combat.checkpoint()` (actions through the last End turn) in the run save's
   resume dict at each turn start; resuming replays them on a fresh copy of the seeded fight (`Combat.replay`), or restarts it if they no longer fit.

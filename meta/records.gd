@@ -69,6 +69,41 @@ static func run_stat(run: RunState, stat: String) -> int:
 	return int(run.tally.get(stat, 0))
 
 
+# --- run history ------------------------------------------------------------------------
+
+const HISTORY_MAX := 30
+
+
+## One finished run, small enough to keep 30 of them in the save.
+static func history_entry(run: RunState, killers: Array = []) -> Dictionary:
+	return {
+		"date": today(), "won": run.boss_won, "heat": run.heat, "job": run.job, "act": run.act, "node": run.floor_num,
+		"depth": run.deep, "mode": "daily" if run.daily != "" else ("weekly" if run.weekly != "" else ""),
+		"killers": killers.duplicate(), "fights": run.combats_won, "elites": run.elites_won,
+		"big_hit": int(run.tally.get("big_hit", 0)),
+		"deck": run.deck.map(func(c: CardInstance) -> String: return c.key()),
+		"implants": run.talismans.duplicate(),
+	}
+
+
+## Current and longest streak of won runs, and the win rate over the kept history.
+static func history_summary(p: Profile) -> Dictionary:
+	var wins := 0
+	var best := 0
+	var length := 0
+	var current := -1
+	for h: Dictionary in p.history:
+		if h.get("won", false):
+			wins += 1
+			length += 1
+			best = maxi(best, length)
+		else:
+			if current < 0:
+				current = length
+			length = 0
+	return {"runs": p.history.size(), "wins": wins, "streak": length if current < 0 else current, "best_streak": best}
+
+
 # --- contracts (job bonus clauses) ---------------------------------------------------
 
 ## Clause ids for one job offer. Stable for the same rng.
